@@ -56,8 +56,10 @@ async function rehostDocImages(content: any, spaceId: string): Promise<void> {
   }
 }
 
-/** 解析导入文件：.docx 走 mammoth→HTML→tiptap；.md 走 Markdown；.json 支持单页或整空间导出格式 */
-async function parseImportFile(file: File): Promise<ImportedPage[]> {
+/** 解析导入文件：.docx 走 mammoth→HTML→tiptap；.md 走 Markdown；.json 支持单页或整空间导出格式
+ * @param spaceId 可选，传入时 .docx 内嵌图片会直接上传到该空间存储（避免图片丢失）
+ */
+async function parseImportFile(file: File, spaceId?: string): Promise<ImportedPage[]> {
   const lower = file.name.toLowerCase();
 
   if (lower.endsWith('.json')) {
@@ -77,10 +79,30 @@ async function parseImportFile(file: File): Promise<ImportedPage[]> {
 
   if (lower.endsWith('.docx') || lower.endsWith('.docm')) {
     const buf = await file.arrayBuffer();
-    const { value: htmlRaw } = await mammoth.convertToHtml({ arrayBuffer: buf });
-    // mammoth 会把 Word 内嵌图片输出为 <img>，但常把它包在 <p> 内。
-    // 本编辑器 Image 扩展为“块级”节点，ProseMirror 解析时会丢弃“段落内的块级图片”，
-    // 导致 Word 图片导入后丢失。这里把 <img> 提出到段落之外作为独立块，保证不丢图。
+    // 关键修复：为 mammoth 显式配置 convertImage，在解析阶段就把 Word 内嵌图片
+    // 直接上传到本存储，生成 <img src="附件URL">。这样图片不再依赖“默认 data: 内嵌 +
+    // 块级图片提块”这条脆弱链路，避免部分文档结构下图片在解析阶段被丢弃（Word 导入图片丢失）。
+    // 上传成功返回附件地址；失败则退回 data: 内嵌，保证图片始终不丢。
+    const options: any = {};
+    if (spaceId) {
+      options.convertImage = (mammoth as any).images.imgElement(async (image: any) => {
+        const b64 = await image.read('base64');
+        const dataUri = `data:${image.contentType};base64,${b64}`;
+        try {
+          const att = await api.uploadAttachment(
+            dataUriToFile(dataUri, image.fileName || 'image'),
+            spaceId,
+          );
+          if (att && att.url) return { src: att.url };
+        } catch {
+          /* 上传失败则退回内嵌 data URI，图片不丢 */
+        }
+        return { src: dataUri };
+      });
+    }
+    const { value: htmlRaw } = await mammoth.convertToHtml({ arrayBuffer: buf }, options);
+    // mammoth 会把图片输出为 <img>，但常把它包在 <p> 内。本编辑器 Image 扩展为“块级”节点，
+    // ProseMirror 解析时会丢弃“段落内的块级图片”，导致图片丢失。这里把 <img> 提到段落之外作为独立块。
     const html = liftImagesOutOfParagraphs(htmlRaw);
     const doc = generateJSON(html, editorExtensions);
 
@@ -118,7 +140,7 @@ export async function importFileToSpace(
   spaceId: string,
   file: File,
 ): Promise<string> {
-  const pages = await parseImportFile(file);
+  const pages = await parseImportFile(file, spaceId);
   let firstId = '';
   for (const p of pages) {
     const created = await api.createPage(spaceId, null, p.title);
