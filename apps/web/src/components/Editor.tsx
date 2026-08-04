@@ -105,7 +105,7 @@ export default function Editor({
   const headingElsRef = useRef<HTMLElement[]>([]);
   const scrollBoxRef = useRef<HTMLElement | null>(null);
 
-  // 依据滚动位置高亮当前章节（Docmost 风格的 scroll-spy）
+  // 依据滚动位置高亮当前章节（scroll-spy）
   const updateActiveOnScroll = useCallback(() => {
     const box = scrollBoxRef.current;
     const els = headingElsRef.current;
