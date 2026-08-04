@@ -1,0 +1,43 @@
+# 单一镜像分发版：一个 app 容器（web+server，supervisor 管理） + postgres。
+# 对外只暴露 3000，浏览器经 Next rewrites 把 /api 代理到同容器后端。
+# 构建：docker compose -f docker-compose.dist.yml build
+# 启动：docker compose -f docker-compose.dist.yml up -d
+name: repplt-doc-single
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: repplt_doc
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    image: repplt-doc:single
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # 后端连接（server 进程读取，容器内用 localhost 访问 postgres 服务）
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/postgres
+      JWT_SECRET: change-me-to-a-long-random-string
+      JWT_EXPIRES_IN: 7d
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
+  uploads:
