@@ -250,10 +250,20 @@ export default function Editor({
     const ed = editor;
     const box = ed.view.dom.closest('.content') as HTMLElement | null;
     scrollBoxRef.current = box;
+    // 立即收集一次
     collectHeadings();
+    // 编辑器内容可能在创建后异步渲染到 DOM，延迟再收集一次，
+    // 避免切页后（Editor 重新挂载）大纲标题漏收集 / 显示为空
+    const raf = requestAnimationFrame(() => collectHeadings());
+    // 文档内容变化时实时刷新大纲（含切页后的新内容）
+    ed.on('update', collectHeadings);
     const handler = () => updateActiveOnScroll();
     box?.addEventListener('scroll', handler, { passive: true });
-    return () => box?.removeEventListener('scroll', handler);
+    return () => {
+      cancelAnimationFrame(raf);
+      ed.off('update', collectHeadings);
+      box?.removeEventListener('scroll', handler);
+    };
   }, [editor, updateActiveOnScroll]);
 
   function scheduleSave() {

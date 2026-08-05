@@ -3,6 +3,7 @@ import type { Page, Space } from './types';
 import { tiptapToMarkdown } from './markdown';
 import { generateHTML } from '@tiptap/core';
 import { editorExtensions } from '@/lib/editor-extensions';
+import HTMLToDOCX from 'html-to-docx';
 
 /** 触发浏览器下载一段文本 */
 export function downloadText(
@@ -236,9 +237,15 @@ export async function pageToMarkdown(title: string, content: any): Promise<strin
   return `# ${title || '未命名页面'}\n\n${tiptapToMarkdown(await inlineImages(content))}`;
 }
 
+/** 生成页面正文 HTML（含标题 H1，图片已内联为 data: URI），供“导出 HTML / Word”复用 */
+async function buildBodyHtml(title: string, content: any): Promise<string> {
+  const body = generateHTML(await inlineImages(content), editorExtensions);
+  return `<h1>${escapeHtml(title)}</h1>\n${body}`;
+}
+
 /** 单页导出为 HTML 文档（图片内联为 data: URI，自包含可直接打开） */
 export async function pageToHtml(title: string, content: any): Promise<string> {
-  const body = generateHTML(await inlineImages(content), editorExtensions);
+  const body = await buildBodyHtml(title, content);
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -262,10 +269,25 @@ export async function pageToHtml(title: string, content: any): Promise<string> {
 </style>
 </head>
 <body>
-<h1>${escapeHtml(title)}</h1>
 ${body}
 </body>
 </html>`;
+}
+
+/**
+ * 单页导出为 Word (.docx)：复用自包含 HTML（图片内联为 data: URI，便于嵌进 docx），
+ * 由 html-to-docx 把 HTML 转成 .docx 的 ArrayBuffer，再包成 Blob 下载。
+ */
+export async function pageToWord(title: string, content: any): Promise<Blob> {
+  const body = await buildBodyHtml(title, content);
+  const buf = await HTMLToDOCX(body, null, {
+    title: title || '未命名页面',
+    fontSize: '11pt',
+    margins: { top: 1200, right: 1200, bottom: 1200, left: 1200 },
+  });
+  return new Blob([buf], {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
 }
 
 /** 整个空间导出为单个 HTML 文档（每页一段，图片内联） */

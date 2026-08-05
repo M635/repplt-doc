@@ -13,7 +13,9 @@ import {
   pageToMarkdown,
   pageToJson,
   pageToHtml,
+  pageToWord,
   downloadText,
+  downloadBlob,
 } from '@/lib/download';
 import { importFileToSpace } from '@/lib/import-page';
 import RehostToggle from './RehostToggle';
@@ -94,6 +96,7 @@ export default function Topbar({
       )}
       {toast && <div className="toast">{toast}</div>}
       </div>
+      {pageId && (
       <div className="subbar">
         <div className="breadcrumb">
           <span
@@ -115,13 +118,15 @@ export default function Topbar({
           ))}
         </div>
         <div className="subbar-actions">
-          <button
-            className={`head-action${outlineOpen ? ' active' : ''}`}
-            title={outlineOpen ? '收起大纲' : '显示大纲'}
-            onClick={toggleOutline}
-          >
-            ☰
-          </button>
+          {pageId && (
+            <button
+              className={`head-action${outlineOpen ? ' active' : ''}`}
+              title={outlineOpen ? '收起大纲' : '显示大纲'}
+              onClick={toggleOutline}
+            >
+              ☰
+            </button>
+          )}
           {pageId && (
             <button
               className="head-action"
@@ -166,21 +171,36 @@ export default function Topbar({
                 },
                 {
                   label: '导出为 JSON (.json)',
-                  onClick: async () => {
-                    try {
-                      const p = await api.getPage(pageId);
-                      const json = await pageToJson(p.title, p.content);
-                      const fname = (p.title || 'page').replace(/[\\/:*?"<>|]/g, '_');
-                      downloadText(
-                        `${fname}.json`,
-                        JSON.stringify(json, null, 2),
-                        'application/json',
-                      );
-                      showToast('已导出 JSON');
-                    } catch {
-                      showToast('导出失败');
-                    }
-                  },
+              onClick: async () => {
+                  try {
+                    const p = await api.getPage(pageId);
+                    const json = await pageToJson(p.title, p.content);
+                    const fname = (p.title || 'page').replace(/[\\/:*?"<>|]/g, '_');
+                    downloadText(
+                      `${fname}.json`,
+                      JSON.stringify(json, null, 2),
+                      'application/json',
+                    );
+                    showToast('已导出 JSON');
+                  } catch {
+                    showToast('导出失败');
+                  }
+                },
+              },
+              {
+                label: '导出为 Word (.docx)',
+                onClick: async () => {
+                  try {
+                    showToast('正在生成 Word…');
+                    const p = await api.getPage(pageId);
+                    const blob = await pageToWord(p.title, p.content);
+                    const fname = (p.title || 'page').replace(/[\\/:*?"<>|]/g, '_');
+                    downloadBlob(blob, `${fname}.docx`);
+                    showToast('已导出 Word');
+                  } catch {
+                    showToast('导出失败');
+                  }
+                },
                 },
               ]}
             />
@@ -217,6 +237,7 @@ export default function Topbar({
           )}
         </div>
       </div>
+      )}
       {showShare && pageId && (
         <ShareDialog
           pageId={pageId}

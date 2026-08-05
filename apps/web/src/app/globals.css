@@ -678,6 +678,17 @@ textarea {
 .ProseMirror a {
   color: var(--primary);
 }
+/* 图片默认按容器宽度自适应，避免原始大图撑爆版式（编辑器与渲染视图通用） */
+.ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
 .save-hint {
   font-size: 12px;
   color: var(--text-muted);
