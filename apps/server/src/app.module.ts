@@ -9,6 +9,7 @@ import { SearchModule } from './search/search.module';
 import { ShareModule } from './share/share.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { GroupsModule } from './groups/groups.module';
+import { MetaModule } from './meta/meta.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { GroupsModule } from './groups/groups.module';
     ShareModule,
     AttachmentsModule,
     GroupsModule,
+    MetaModule,
   ],
 })
 export class AppModule {}

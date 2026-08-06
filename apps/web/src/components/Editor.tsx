@@ -1,6 +1,6 @@
 'use client';
 
-import { useReducer, useRef, useState, useEffect, useCallback } from 'react';
+import { useReducer, useRef, useState, useEffect, useCallback, useLayoutEffect } from 'react';
 import { useEditor, EditorContent, BubbleMenu } from '@tiptap/react';
 import EmojiPicker from './EmojiPicker';
 import { api } from '@/lib/api';
@@ -8,6 +8,7 @@ import { rehostEnabled } from '@/lib/prefs';
 import { editorExtensions } from '@/lib/editor-extensions';
 import { isExternalSrc, isDataUri, dataUriToFile } from '@/lib/rehost-helpers';
 import { useWorkspace } from './WorkspaceProvider';
+import { ChildPagesDirectory } from './ChildPages';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 
 interface SlashItem {
@@ -33,6 +34,7 @@ const SLASH_ITEMS: SlashItem[] = [
   { key: 'table', title: '表格', sub: '插入 3×3 表格', icon: '▦', run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { key: 'callout', title: '标注', sub: '高亮提示框', icon: '💡', run: (e) => e.chain().focus().setNode('callout').run() },
   { key: 'image', title: '图片', sub: '上传图片', icon: '🖼', run: () => {}, isImage: true },
+  { key: 'subpage', title: '子页面', sub: '列出当前页面的所有子页面', icon: '📑', run: (e) => e.chain().focus().insertContent({ type: 'childPages' }).run() },
 ];
 
 function filterSlash(query: string): SlashItem[] {
@@ -94,7 +96,7 @@ export default function Editor({
   const editorRef = useRef<TiptapEditor | null>(null);
   const slashRef = useRef<SlashState>(CLOSED);
   slashRef.current = slash;
-  const { currentSpaceId, outlineOpen, toggleOutline } = useWorkspace();
+  const { currentSpaceId, pages, outlineOpen, toggleOutline } = useWorkspace();
   const [, force] = useReducer((x) => x + 1, 0);
 
   const [headings, setHeadings] = useState<
@@ -175,6 +177,7 @@ export default function Editor({
       refreshSlash();
       collectHeadings();
       scheduleSave();
+      force();
     },
     onSelectionUpdate: () => {
       refreshSlash();
@@ -243,6 +246,24 @@ export default function Editor({
   });
 
   editorRef.current = editor;
+
+  // 斜杠菜单若在编辑器底部附近弹出，可能被视口裁剪；
+  // 空间不足时改为显示在光标上方（必要时左移），保证完整可见。
+  const menuRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!slash.open || !menuRef.current) return;
+    const el = menuRef.current;
+    const h = el.offsetHeight;
+    const w = el.offsetWidth;
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    let top = slash.top + 4;
+    if (top + h > vh - 8) top = Math.max(8, slash.top - h - 8);
+    let left = slash.left;
+    if (left + w > vw - 8) left = Math.max(8, vw - w - 8);
+    el.style.top = `${top}px`;
+    el.style.left = `${left}px`;
+  }, [slash.open, slash.top, slash.left]);
 
   // 初始内容的大纲收集 + 绑定滚动监听
   useEffect(() => {
@@ -492,7 +513,9 @@ export default function Editor({
         <BubbleMenu
           editor={editor}
           tippyOptions={{ duration: 100 }}
-          shouldShow={({ editor: ed, from, to }) => from !== to && !ed.isActive('codeBlock') && !ed.isActive('image')}
+          shouldShow={({ editor: ed, from, to }) =>
+            from !== to && !ed.isActive('codeBlock') && !ed.isActive('image') && !ed.isActive('table')
+          }
           className="bubble-menu"
         >
           <button className="bm-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().toggleBold().run()}>B</button>
@@ -504,10 +527,44 @@ export default function Editor({
         </BubbleMenu>
       )}
 
+      {editor && (
+        <BubbleMenu
+          editor={editor}
+          tippyOptions={{ duration: 100, placement: 'top' }}
+          shouldShow={({ editor: ed }) => ed.isActive('table')}
+          className="bubble-menu table-bubble"
+        >
+          <button className="bm-btn" title="在上方插入行" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addRowBefore().run()}>⬆行</button>
+          <button className="bm-btn" title="在下方插入行" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addRowAfter().run()}>⬇行</button>
+          <button className="bm-btn" title="在左侧插入列" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addColumnBefore().run()}>⬅列</button>
+          <button className="bm-btn" title="在右侧插入列" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().addColumnAfter().run()}>➡列</button>
+          <button className="bm-btn" title="删除行" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteRow().run()}>✕行</button>
+          <button className="bm-btn" title="删除列" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteColumn().run()}>✕列</button>
+          <button className="bm-btn" title="删除表格" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().deleteTable().run()}>🗑表</button>
+        </BubbleMenu>
+      )}
+
       <EditorContent editor={editor} />
 
+      {/* 子页面目录：页面有子页面且正文未手动插入 /子页面 块时，自动在底部渲染 */}
+      {(() => {
+        const hasChildren = pages.some((p) => p.parentId === pageId);
+        const docHasBlock =
+          editor && JSON.stringify(editor.getJSON()).includes('"type":"childPages"');
+        if (!hasChildren || docHasBlock) return null;
+        return (
+          <div className="child-pages child-pages-auto">
+            <ChildPagesDirectory
+              pageId={pageId}
+              pages={pages}
+              spaceId={currentSpaceId}
+            />
+          </div>
+        );
+      })()}
+
       {slash.open && slashItems.length > 0 && (
-        <div className="slash-menu" style={{ top: slash.top + 4, left: slash.left }} onMouseDown={(e) => e.preventDefault()}>
+        <div className="slash-menu" ref={menuRef} style={{ top: slash.top + 4, left: slash.left }} onMouseDown={(e) => e.preventDefault()}>
           {slashItems.map((item, i) => (
             <div
               key={item.key}

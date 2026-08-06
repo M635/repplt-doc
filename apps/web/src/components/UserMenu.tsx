@@ -4,11 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from './AuthProvider';
 import Avatar from './Avatar';
+import { api } from '@/lib/api';
+
+const REPO_URL = 'https://github.com/M635/repplt-doc';
 
 export default function UserMenu() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [version, setVersion] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -20,6 +24,19 @@ export default function UserMenu() {
     if (open) document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
   }, [open]);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .getVersion()
+      .then((d) => {
+        if (alive) setVersion(d.version);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   if (!user) return null;
 
@@ -55,6 +72,15 @@ export default function UserMenu() {
           >
             ⚙️ 个人设置
           </button>
+          <a
+            className="user-menu-item user-menu-version"
+            href={REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
+          >
+            🏷 版本 v{version ?? '—'}
+          </a>
           <button className="user-menu-item" onClick={onLogout}>
             🚪 退出登录
           </button>

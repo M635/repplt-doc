@@ -176,6 +176,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (!currentSpaceId) throw new Error('尚未选择空间');
       const page = await api.createPage(currentSpaceId, parentId, title);
       setPages((prev) => [...prev, page]);
+      // 新建子页面时，若其父页面正文还没有子页面目录块，则自动补上一个（即使父页面为空）
+      if (parentId) {
+        try {
+          const parent = await api.getPage(parentId);
+          const content = parent.content;
+          const doc =
+            content && content.type === 'doc'
+              ? content
+              : { type: 'doc', content: [] as any[] };
+          const hasBlock = JSON.stringify(doc).includes('"type":"childPages"');
+          if (!hasBlock) {
+            await api.updatePage(parentId, {
+              content: {
+                ...doc,
+                content: [...(doc.content || []), { type: 'childPages' }],
+              },
+            });
+          }
+        } catch {
+          /* 自动补充目录失败不影响建页 */
+        }
+      }
       return page;
     },
     [currentSpaceId],

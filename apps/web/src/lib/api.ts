@@ -75,6 +75,9 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   me: () => request<User>('/users/me'),
+
+  // meta（公开，无需登录）
+  getVersion: () => request<{ version: string }>('/meta/version'),
   updateMe: (name: string) =>
     request<User>('/users/me', {
       method: 'PATCH',
